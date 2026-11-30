@@ -5,8 +5,8 @@
 from typing import Any, Union
 from unittest.mock import ANY, MagicMock, call, patch
 
-from destination_firebolt.writer import FireboltS3Writer, FireboltSQLWriter
-from pytest import fixture, mark
+from destination_firebolt.writer import FireboltS3Writer, FireboltSQLWriter, validated_stream_name
+from pytest import fixture, mark, raises
 
 
 @fixture
@@ -31,6 +31,10 @@ def s3_writer(connection: MagicMock) -> FireboltS3Writer:
 def test_sql_default(sql_writer: FireboltSQLWriter) -> None:
     assert len(sql_writer._buffer) == 0
     assert sql_writer.flush_interval == 1000
+
+
+def test_validated_stream_name_preserves_unicode_letters() -> None:
+    assert validated_stream_name("café_2024") == "café_2024"
 
 
 @mark.parametrize("writer", ["sql_writer", "s3_writer"])
@@ -154,3 +158,34 @@ def test_s3_cleanup(connection: MagicMock, s3_writer: FireboltS3Writer) -> None:
     s3_writer.cleanup("my_table")
     connection.cursor.return_value.execute.assert_called_once_with(expected_sql)
     s3_writer.fs.delete_dir_contents.assert_called_once_with(bucket_path)
+
+
+@mark.parametrize("name", ["orders; DROP TABLE other", "orders\n", 'orders"; DROP TABLE other; --'])
+def test_sql_writer_rejects_unsafe_names(connection: MagicMock, sql_writer: FireboltSQLWriter, name: str) -> None:
+    for operation in (
+        lambda: sql_writer.delete_table(name),
+        lambda: sql_writer.create_raw_table(name),
+        lambda: sql_writer.queue_write_data(name, "id", 20200101, "{}"),
+    ):
+        with raises(ValueError):
+            operation()
+
+    sql_writer._buffer[name].append(("id", 20200101, "{}"))
+    with raises(ValueError):
+        sql_writer.flush()
+    connection.cursor.return_value.execute.assert_not_called()
+    connection.cursor.return_value.executemany.assert_not_called()
+
+
+@mark.parametrize("name", ["orders; DROP TABLE other", "orders\n"])
+def test_s3_writer_rejects_unsafe_names(connection: MagicMock, s3_writer: FireboltS3Writer, name: str) -> None:
+    for operation in (
+        lambda: s3_writer.create_external_table(name),
+        lambda: s3_writer.ingest_data(name),
+        lambda: s3_writer.cleanup(name),
+    ):
+        with raises(ValueError):
+            operation()
+
+    connection.cursor.return_value.execute.assert_not_called()
+    s3_writer.fs.delete_dir_contents.assert_not_called()

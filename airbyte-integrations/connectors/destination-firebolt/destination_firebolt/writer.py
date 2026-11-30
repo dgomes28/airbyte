@@ -4,6 +4,7 @@
 
 import json
 import logging
+import re
 from collections import defaultdict
 from datetime import datetime
 from time import time
@@ -13,6 +14,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from firebolt.db import Connection
 from pyarrow import fs
+
+
+def validated_stream_name(name: str) -> str:
+    if not isinstance(name, str) or re.fullmatch(r"\w*", name) is None:
+        raise ValueError("Invalid SQL stream name")
+    return name
 
 
 class FireboltWriter:
@@ -38,6 +45,7 @@ class FireboltWriter:
 
         :param name: table name to delete.
         """
+        name = validated_stream_name(name)
         cursor = self.connection.cursor()
         cursor.execute(f"DROP TABLE IF EXISTS _airbyte_raw_{name}")
 
@@ -47,6 +55,7 @@ class FireboltWriter:
 
         :param name: table name to create.
         """
+        name = validated_stream_name(name)
         query = f"""
         CREATE FACT TABLE IF NOT EXISTS _airbyte_raw_{name} (
             _airbyte_ab_id TEXT,
@@ -68,6 +77,7 @@ class FireboltWriter:
         :param time: time of writing.
         :param record: string representation of the json data payload.
         """
+        stream_name = validated_stream_name(stream_name)
         self._buffer[stream_name].append((id, time, record))
         self._values += 1
         if self._values == self.flush_interval:
@@ -121,6 +131,7 @@ class FireboltS3Writer(FireboltWriter):
         buffering operation. Uploads data stored in memory to the S3.
         """
         for table, data in self._buffer.items():
+            table = validated_stream_name(table)
             key_list, ts_list, payload = zip(*data)
             upload_data = [pa.array(key_list), pa.array(ts_list), pa.array(payload)]
             pa_table = pa.table(upload_data, names=["_airbyte_ab_id", "_airbyte_emitted_at", "_airbyte_data"])
@@ -148,6 +159,7 @@ class FireboltS3Writer(FireboltWriter):
 
         :param name: Stream name from which the table name is derived.
         """
+        name = validated_stream_name(name)
         query = f"""
         CREATE EXTERNAL TABLE IF NOT EXISTS ex_airbyte_raw_{name} (
             _airbyte_ab_id TEXT,
@@ -169,6 +181,7 @@ class FireboltS3Writer(FireboltWriter):
 
         :param name: Stream name from which the table name is derived.
         """
+        name = validated_stream_name(name)
         query = f"INSERT INTO _airbyte_raw_{name} SELECT * FROM ex_airbyte_raw_{name}"
         cursor = self.connection.cursor()
         cursor.execute(query)
@@ -179,6 +192,7 @@ class FireboltS3Writer(FireboltWriter):
 
         :param name: Stream name from which the table name is derived.
         """
+        name = validated_stream_name(name)
         cursor = self.connection.cursor()
         cursor.execute(f"DROP TABLE IF EXISTS ex_airbyte_raw_{name}")
         self.fs.delete_dir_contents(f"{self.s3_bucket}/airbyte_output/{self.unique_dir}/{name}")
@@ -208,6 +222,7 @@ class FireboltSQLWriter(FireboltWriter):
         cursor = self.connection.cursor()
         # id, written_at, data
         for table, data in self._buffer.items():
+            table = validated_stream_name(table)
             cursor.executemany(f"INSERT INTO _airbyte_raw_{table} VALUES (?, ?, ?)", parameters_seq=data)
         self._buffer.clear()
         self._values = 0

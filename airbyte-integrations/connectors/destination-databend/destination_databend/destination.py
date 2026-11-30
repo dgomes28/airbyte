@@ -14,7 +14,7 @@ from airbyte_cdk.destinations import Destination
 from airbyte_cdk.models import AirbyteConnectionStatus, AirbyteMessage, ConfiguredAirbyteCatalog, DestinationSyncMode, Status, Type
 from destination_databend.client import DatabendClient
 
-from .writer import create_databend_wirter
+from .writer import create_databend_wirter, validated_stream_name
 
 
 logger = getLogger("airbyte")
@@ -39,7 +39,7 @@ class DestinationDatabend(Destination):
         :param input_messages: The stream of input messages received from the source
         :return: Iterable of AirbyteStateMessages wrapped in AirbyteMessage structs
         """
-        streams = {s.stream.name for s in configured_catalog.streams}
+        streams = {validated_stream_name(s.stream.name) for s in configured_catalog.streams}
         client = DatabendClient(**config)
 
         writer = create_databend_wirter(client, logger)

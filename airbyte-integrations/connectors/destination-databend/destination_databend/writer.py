@@ -3,12 +3,19 @@
 #
 
 import logging
+import re
 from collections import defaultdict
 from datetime import datetime
 from itertools import chain
 
 from airbyte_cdk.models import AirbyteConnectionStatus, Status
 from destination_databend.client import DatabendClient
+
+
+def validated_stream_name(name: str) -> str:
+    if not isinstance(name, str) or re.fullmatch(r"\w*", name) is None:
+        raise ValueError("Invalid SQL stream name")
+    return name
 
 
 class DatabendWriter:
@@ -43,6 +50,7 @@ class DatabendWriter:
 
         :param name: table name to delete.
         """
+        name = validated_stream_name(name)
         self.cursor.execute(f"DROP TABLE IF EXISTS _airbyte_raw_{name}")
 
     def create_raw_table(self, name: str):
@@ -51,6 +59,7 @@ class DatabendWriter:
 
         :param name: table name to create.
         """
+        name = validated_stream_name(name)
         query = f"""
         CREATE TABLE IF NOT EXISTS _airbyte_raw_{name} (
             _airbyte_ab_id TEXT,
@@ -71,6 +80,7 @@ class DatabendWriter:
         :param time: time of writing.
         :param record: string representation of the json data payload.
         """
+        stream_name = validated_stream_name(stream_name)
         self._buffer[stream_name].append((id, time, record))
         self._values += 1
         if self._values == self.flush_interval:
@@ -114,6 +124,7 @@ class DatabendSQLWriter(DatabendWriter):
         cursor = self.cursor
         # id, written_at, data
         for table, data in self._buffer.items():
+            table = validated_stream_name(table)
             cursor.execute(
                 f"INSERT INTO _airbyte_raw_{table} (_airbyte_ab_id,_airbyte_emitted_at,_airbyte_data) VALUES (%, %, %)",
                 list(chain.from_iterable(data)),

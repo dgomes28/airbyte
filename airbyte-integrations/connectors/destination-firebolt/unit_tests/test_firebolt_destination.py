@@ -7,7 +7,7 @@ from typing import Any, Dict
 from unittest.mock import MagicMock, call, patch
 
 from destination_firebolt.destination import DestinationFirebolt, establish_connection, parse_config
-from pytest import fixture
+from pytest import fixture, raises
 
 from airbyte_cdk.models import (
     AirbyteMessage,
@@ -210,6 +210,19 @@ def test_sql_write_append(
     mock_writer.return_value.create_raw_table.mock_calls = [call(mock_connection, "table1"), call(mock_connection, "table2")]
     assert len(mock_writer.return_value.queue_write_data.mock_calls) == 2
     mock_writer.return_value.flush.assert_called_once()
+
+
+@patch("destination_firebolt.destination.establish_connection")
+def test_write_rejects_unsafe_catalog_name_before_connect(
+    mock_connection: MagicMock, config: Dict[str, str], configured_stream1: ConfiguredAirbyteStream
+) -> None:
+    configured_stream1.stream.name = "orders; DROP TABLE other"
+    catalog = ConfiguredAirbyteCatalog(streams=[configured_stream1])
+
+    with raises(ValueError):
+        list(DestinationFirebolt().write(config, catalog, []))
+
+    mock_connection.assert_not_called()
 
 
 @patch("destination_firebolt.writer.FireboltS3Writer")

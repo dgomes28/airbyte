@@ -7,7 +7,7 @@ from typing import Dict
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 from destination_databend.destination import DatabendClient, DestinationDatabend
-from pytest import fixture
+from pytest import fixture, raises
 
 from airbyte_cdk.models import (
     AirbyteMessage,
@@ -137,6 +137,19 @@ def test_sql_write_append(
     mock_writer.return_value.create_raw_table.mock_calls = [call(mock_connection, "table1"), call(mock_connection, "table2")]
     assert len(mock_writer.return_value.queue_write_data.mock_calls) == 2
     mock_writer.return_value.flush.assert_called_once()
+
+
+@patch("destination_databend.destination.DatabendClient")
+def test_write_rejects_unsafe_catalog_name_before_connect(
+    mock_client: MagicMock, config: Dict[str, str], configured_stream1: ConfiguredAirbyteStream
+) -> None:
+    configured_stream1.stream.name = "orders; DROP TABLE other"
+    catalog = ConfiguredAirbyteCatalog(streams=[configured_stream1])
+
+    with raises(ValueError):
+        list(DestinationDatabend().write(config, catalog, []))
+
+    mock_client.assert_not_called()
 
 
 @patch("destination_databend.writer.DatabendSQLWriter")

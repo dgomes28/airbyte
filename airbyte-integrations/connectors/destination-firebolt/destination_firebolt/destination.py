@@ -16,7 +16,7 @@ from firebolt.db import Connection, connect
 from airbyte_cdk.destinations import Destination
 from airbyte_cdk.models import AirbyteConnectionStatus, AirbyteMessage, ConfiguredAirbyteCatalog, DestinationSyncMode, Status, Type
 
-from .writer import create_firebolt_wirter
+from .writer import create_firebolt_wirter, validated_stream_name
 
 
 logger = getLogger("airbyte")
@@ -91,7 +91,7 @@ class DestinationFirebolt(Destination):
         :param input_messages: The stream of input messages received from the source
         :return: Iterable of AirbyteStateMessages wrapped in AirbyteMessage structs
         """
-        streams = {s.stream.name for s in configured_catalog.streams}
+        streams = {validated_stream_name(s.stream.name) for s in configured_catalog.streams}
 
         with establish_connection(config) as connection:
             writer = create_firebolt_wirter(connection, config, logger)

@@ -25,12 +25,18 @@ CONFIG_DEFAULT_SCHEMA = "main"
 
 def validated_sql_name(sql_name: Any) -> str:
     """Return the input if it is a valid SQL name, otherwise raise an exception."""
-    pattern = r"^[a-zA-Z0-9_]*$"
+    pattern = r"[a-zA-Z0-9_]*"
     result = str(sql_name)
-    if bool(re.match(pattern, result)):
+    if re.fullmatch(pattern, result):
         return result
 
     raise ValueError(f"Invalid SQL name: {sql_name}")
+
+
+def validated_stream_name(name: str) -> str:
+    if not isinstance(name, str) or re.fullmatch(r"\w*", name) is None:
+        raise ValueError("Invalid SQL stream name")
+    return name
 
 
 class DestinationDuckdb(Destination):
@@ -73,7 +79,7 @@ class DestinationDuckdb(Destination):
         :param configured_catalog: The Configured Catalog describing the schema of the data being received and how it should be persisted in the destination
         :return: Iterable of AirbyteStateMessages wrapped in AirbyteMessage structs
         """
-        streams = {s.stream.name for s in configured_catalog.streams}
+        streams = {validated_stream_name(s.stream.name) for s in configured_catalog.streams}
         logger.info(f"Starting write to DuckDB with {len(streams)} streams")
 
         path = str(config.get("destination_path"))
@@ -92,7 +98,7 @@ class DestinationDuckdb(Destination):
         con.execute(f"CREATE SCHEMA IF NOT EXISTS {schema_name}")
 
         for configured_stream in configured_catalog.streams:
-            name = configured_stream.stream.name
+            name = validated_stream_name(configured_stream.stream.name)
             table_name = f"_airbyte_raw_{name}"
             if configured_stream.destination_sync_mode == DestinationSyncMode.overwrite:
                 # delete the tables
@@ -142,7 +148,7 @@ class DestinationDuckdb(Destination):
 
     @staticmethod
     def _safe_write(*, con: duckdb.DuckDBPyConnection, buffer: Dict[str, Dict[str, List[Any]]], schema_name: str, stream_name: str):
-        table_name = f"_airbyte_raw_{stream_name}"
+        table_name = f"_airbyte_raw_{validated_stream_name(stream_name)}"
         try:
             pa_table = pa.Table.from_pydict(buffer[stream_name])
         except:

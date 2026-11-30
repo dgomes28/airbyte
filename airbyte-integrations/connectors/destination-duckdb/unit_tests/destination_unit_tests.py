@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import os
 import tempfile
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
-from destination_duckdb.destination import CONFIG_DEFAULT_SCHEMA, DestinationDuckdb, validated_sql_name
+from destination_duckdb.destination import CONFIG_DEFAULT_SCHEMA, DestinationDuckdb, validated_sql_name, validated_stream_name
 
 from airbyte_cdk.models import AirbyteMessage, ConfiguredAirbyteCatalog, Status, Type
 
@@ -15,6 +16,10 @@ def test_validated_sql_name() -> None:
     assert validated_sql_name("valid_name") == "valid_name"
     with pytest.raises(ValueError):
         validated_sql_name("invalid-name")
+
+
+def test_validated_stream_name_preserves_unicode_letters() -> None:
+    assert validated_stream_name("café_2024") == "café_2024"
 
 
 @patch("duckdb.connect")
@@ -53,3 +58,24 @@ def test_write(mock_connect, mock_makedirs) -> None:
     result = list(destination.write(config, catalog, messages))
     assert len(result) == 1
     assert result[0].type == Type.STATE
+
+
+@pytest.mark.parametrize("name", ["orders; DROP TABLE other", "orders\n", 'orders"; DROP TABLE other; --'])
+@patch("duckdb.connect")
+def test_write_rejects_unsafe_catalog_name_before_connect(mock_connect, name: str) -> None:
+    catalog = SimpleNamespace(streams=[SimpleNamespace(stream=SimpleNamespace(name=name))])
+
+    with pytest.raises(ValueError):
+        list(DestinationDuckdb().write({"destination_path": "/local/test"}, catalog, []))
+
+    mock_connect.assert_not_called()
+
+
+def test_safe_write_rejects_unsafe_stream_name_before_sql() -> None:
+    connection = Mock()
+
+    with pytest.raises(ValueError):
+        DestinationDuckdb._safe_write(con=connection, buffer={}, schema_name="main", stream_name="orders; DROP TABLE other")
+
+    connection.execute.assert_not_called()
+    connection.sql.assert_not_called()

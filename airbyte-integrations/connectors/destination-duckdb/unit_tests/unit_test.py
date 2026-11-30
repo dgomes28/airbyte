@@ -24,6 +24,8 @@ def test_read_invalid_path():
         ("test.123", None),
         ("test,123", None),
         ("test!123", None),
+        ("test\n", None),
+        ('test"; DROP TABLE other; --', None),
     ],
 )
 def test_validated_sql_name(input, expected):
