@@ -441,7 +441,7 @@ class TestTransformConfig:
         expected = {
             "type": "clickhouse",
             "driver": "http",
-            "verify": False,
+            "verify": True,
             "host": "airbyte.io",
             "port": 9440,
             "schema": "default",

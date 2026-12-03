@@ -320,7 +320,7 @@ class TransformConfig:
         dbt_config = {
             "type": "clickhouse",
             "driver": "http",
-            "verify": False,
+            "verify": True,
             "host": config["host"],
             "port": config["port"],
             "schema": config["database"],

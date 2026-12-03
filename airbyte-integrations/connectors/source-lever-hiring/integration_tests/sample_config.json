@@ -1,6 +1,6 @@
 {
   "credentials": {
-    "api_key": "c1adBeHUJKqyPM0X01tshKl4Pwh1LyPdmlorXjfmoDE0lVxZl",
+    "api_key": "<your_api_key>",
     "auth_type": "Api Key"
   },
   "start_date": "2021-07-12T00:00:00Z",
